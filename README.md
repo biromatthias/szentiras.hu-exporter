@@ -93,3 +93,7 @@ A hibákról részletes üzenetek jelennek meg a konzolon, és a `verse_export.t
 ##  🙏  Közreműködés
 
 Szeretettel várunk minden hozzájárulást!  Küldj pull requestet, ha van ötleted a fejlesztésre! ❤️
+
+
+## API-kulcs
+Állítsd be a `SZENTIRAS_API_KEY` változót. A program az `X-API-Key` fejlécben küldi. Példa: `SZENTIRAS_API_KEY=... node app.js` vagy `SZENTIRAS_API_KEY=... python szentiras_export.py`.
