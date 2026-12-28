@@ -31,7 +31,7 @@ def load_verse_references():
         return []
 
 def clean_html(text):
-    text = re.sub('<br\s*/?>', '\n', text)
+    text = re.sub(r'<br\s*/?>', '\n', text)
     text = re.sub('<[^>]+>', '', text)
     return text.strip()
 
