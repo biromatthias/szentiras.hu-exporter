@@ -1,99 +1,13 @@
-# 📖 Szentiras.hu vers exporter✨
+Szentírás exporter
 
-Ez a Python script bibliai verseket tölt le a szentiras.eu API-ról, és szépen formázva elmenti azokat egy szöveges fájlba.  A lekérdezendő versek hivatkozásait a `references.json` fájl tartalmazza.
+Python script, amely a references.json hivatkozásait lekéri a Szentírás.eu REST API-ból, majd verse_export.txt fájlba írja.
 
+Követelmények: Python 3.10+, requests és Szentírás.eu API-kulcs.
 
-## 🚀 Használat
+Futtatás:
+export SZENTIRAS_API_KEY="..."
+python3 szentiras_export.py
 
-1. **Függőségek telepítése:**
+A bemeneti útvonal a REFERENCES_FILE_PATH változóval módosítható. A kulcsot X-API-Key fejlécként küldi. Ellenőrzés: python3 -m py_compile szentiras_export.py.
 
-    ```bash
-    pip install requests
-    ```
-
-2. **Hivatkozások előkészítése:**
-
-    Hozzon létre egy `references.json` fájlt a projekt gyökerében, és töltse fel a lekérdezni kívánt bibliai hivatkozásokkal.  A fájl formátuma a következő:
-
-    ```json
-    [
-      "1Jn3,18",
-      "1Jn4,7",
-      "1Jn4,18",
-      "1Jn4,19",
-      "1Jn4,20"
-      // ...
-    ]
-    ```
-
-3. **Script futtatása:**
-
-    ```bash
-    python szentiras_export.py
-    ```
-
-    🎉 A script létrehoz egy `verse_export.txt` fájlt, amely tartalmazza a lekérdezett verseket, azok hivatkozásait és a fordítás nevét.
-
-
-
-## ⚙️ Fordítás módosítása
-
-A script alapértelmezésben a SZIT fordítást használja.  Ha másik fordítást szeretnél használni, módosítsd a `get_verse` függvényben a `translation` paraméter értékét:
-
-```python
-def get_verse(reference, translation='SZIT'): #  <- Itt módosíthatod a fordítást
-    url = f"https://szentiras.eu/api/idezet/{reference}/{translation}"
-    # ...
-```
-
-Valamint a `export_all_verses` függvényben a `get_verse` hívásánál is:
-
-```python
-def export_all_verses():
-    #...
-    verse = get_verse(reference, translation="KG") # <- és itt is
-    #...
-```
-
-Például a Károli Gáspár fordításhoz használd a `KG` rövidítést.
-
-## ❗❗❗ Fontos
-
-Mivel a program a konkrét szentírási részt nyeri ki a szentiras.eu-ból, ezért vesszőhibák, idézőjelhibák és félbehagyott mondatok keletkezhetnek:
-
-Például: Józsue könyve: [Józsue könyve: 1. fejezet](https://szentiras.eu/SZIT/J%C3%B3zs1) ➡️ [9-es rész](https://szentiras.eu/SZIT/J%C3%B3zs1,9)
-
-Hát nem azt a parancsot adtam neked, `9` hogy légy...
-
-Mivel az 1. fejezet `9` része itt kezdődik, ezért így fog kinézni:
-
-_hogy légy erős és kitartó? Ne félj és ne aggódj tehát, mert az Úr, a te Istened veled lesz mindenütt, ahova csak mész.”_
-
-## 🛡️ Hibakezelés
-
-A script gondosan kezeli a lehetséges hibákat, mint például:
-
-*   `references.json` fájl hiánya 🚫
-*   Érvénytelen JSON formátum a `references.json` fájlban  ❌
-*   Hálózati hibák  🌐
-*   Hibás API válaszok ❗
-*   Nem található vers  ❓
-
-A hibákról részletes üzenetek jelennek meg a konzolon, és a `verse_export.txt` fájlban is rögzítésre kerülnek.
-
-
-## ✨ További fejlesztési lehetőségek
-
-*   **Parancssori argumentumok:**  A fordítás és a kimeneti fájl nevének megadása. 🗣️
-*   **Részletesebb naplózás:** Még több információ a script működéséről. 📝
-*   **Több fordítás támogatása:**  Egyszerre több fordítás letöltése. 🌍
-*   **Progress bar:**  A letöltés folyamatának vizualizálása. ⏳
-
-
-##  🙏  Közreműködés
-
-Szeretettel várunk minden hozzájárulást!  Küldj pull requestet, ha van ötleted a fejlesztésre! ❤️
-
-
-## API-kulcs
-Állítsd be a `SZENTIRAS_API_KEY` változót. A program az `X-API-Key` fejlécben küldi. Példa: `SZENTIRAS_API_KEY=... node app.js` vagy `SZENTIRAS_API_KEY=... python szentiras_export.py`.
+A bibliai szöveget a Szentírás.eu szolgáltatja.
