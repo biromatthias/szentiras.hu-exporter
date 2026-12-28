@@ -1,94 +1,159 @@
-import requests
-import re
+"""Export Bible passages from the Szentírás.eu REST API."""
+
+from __future__ import annotations
+
+import html
 import json
 import os
+import re
+from pathlib import Path
+from typing import Any
 
-# Direkt elérési út a references.json fájlhoz
-REFERENCES_FILE_PATH = os.getenv('REFERENCES_FILE_PATH', os.path.join(os.path.dirname(__file__), 'references.json'))
+import requests
 
-# Bibliai versek hivatkozásainak betöltése a JSON fájlból
-def load_verse_references():
+BASE_DIR = Path(__file__).resolve().parent
+DEFAULT_REFERENCES_FILE = BASE_DIR / "references.json"
+DEFAULT_OUTPUT_FILE = BASE_DIR / "verse_export.txt"
+API_URL = "https://szentiras.eu/api/idezet"
+REQUEST_TIMEOUT = 10
+
+
+def references_path() -> Path:
+    return Path(os.getenv("REFERENCES_FILE_PATH", str(DEFAULT_REFERENCES_FILE))).expanduser()
+
+
+def output_path() -> Path:
+    return Path(os.getenv("OUTPUT_FILE_PATH", str(DEFAULT_OUTPUT_FILE))).expanduser()
+
+
+def load_verse_references(path: str | os.PathLike[str] | None = None) -> list[str]:
+    """Load passage references from JSON, returning an empty list on input errors."""
+    file_path = Path(path).expanduser() if path is not None else references_path()
     try:
-        if not os.path.exists(REFERENCES_FILE_PATH):
-            print(f"HIBA: A {REFERENCES_FILE_PATH} fájl nem található.")
-            return []
-
-        with open(REFERENCES_FILE_PATH, 'r', encoding='utf-8') as file:
+        with file_path.open("r", encoding="utf-8") as file:
             references = json.load(file)
-            if not isinstance(references, list):
-                print(f"HIBA: A {REFERENCES_FILE_PATH} fájl tartalma nem lista formátumú.")
-                return []
-
-            if not references:
-                print(f"FIGYELMEZTETÉS: A {REFERENCES_FILE_PATH} fájl nem tartalmaz hivatkozásokat.")
-
-            return references
-
-    except json.JSONDecodeError as e:
-        print(f"HIBA: JSON dekódolási hiba a {REFERENCES_FILE_PATH} fájlban: {str(e)}")
-    except Exception as e:
-        print(f"HIBA: Ismeretlen hiba történt a {REFERENCES_FILE_PATH} fájl olvasásakor: {str(e)}")
+    except FileNotFoundError:
+        print(f"HIBA: A {file_path} fájl nem található.")
+        return []
+    except json.JSONDecodeError as error:
+        print(f"HIBA: JSON dekódolási hiba a {file_path} fájlban: {error}")
+        return []
+    except OSError as error:
+        print(f"HIBA: A {file_path} fájl nem olvasható: {error}")
         return []
 
-def clean_html(text):
-    text = re.sub(r'<br\s*/?>', '\n', text)
-    text = re.sub('<[^>]+>', '', text)
+    if not isinstance(references, list) or not all(isinstance(item, str) for item in references):
+        print(f"HIBA: A {file_path} fájl tartalma nem szövegek listája.")
+        return []
+    if not references:
+        print(f"FIGYELMEZTETÉS: A {file_path} fájl nem tartalmaz hivatkozásokat.")
+    return references
+
+
+def clean_html(text: str) -> str:
+    """Remove markup without dropping text, preserving meaningful line breaks."""
+    text = html.unescape(str(text)).replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]*>", "", text)
+    text = re.sub(r"[ \t]+\n", "\n", text)
     return text.strip()
 
-def get_verse(reference, translation='SZIT'):
-    url = f"{os.getenv('SZENTIRAS_API_URL', 'https://szentiras.eu/api/idezet')}/{requests.utils.quote(reference, safe='')}/{requests.utils.quote(translation, safe='')}"
-    api_key = os.getenv('SZENTIRAS_API_KEY')
-    if not api_key:
-        print('HIBA: A SZENTIRAS_API_KEY nincs beállítva.')
-        return None
-    print(f"Lekérés: {url}")
 
+def _payload(data: Any) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise ValueError("Az API válasza nem JSON-objektum.")
+    payload = data.get("valasz", data)
+    if not isinstance(payload, dict):
+        raise ValueError("Az API válaszának törzse nem objektum.")
+    return payload
+
+
+def _verse_text(verse: Any) -> str:
+    if not isinstance(verse, dict):
+        raise ValueError("Az API egyik verse nem objektum.")
+    value = verse.get("szoveg", verse.get("text"))
+    if not isinstance(value, str):
+        raise ValueError("Az API egyik verse nem tartalmaz szöveget.")
+    return clean_html(value)
+
+
+def _verse_reference(verse: Any, fallback: str) -> str:
+    if not isinstance(verse, dict):
+        return fallback
+    location = verse.get("hely")
+    if isinstance(location, dict) and isinstance(location.get("szep"), str):
+        return location["szep"]
+    if isinstance(verse.get("reference"), str):
+        return verse["reference"]
+    return fallback
+
+
+def _translation_name(payload: dict[str, Any], fallback: str) -> str:
+    value = payload.get("forditas", payload.get("translation", {}))
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        for key in ("nev", "name", "shortName", "code"):
+            if isinstance(value.get(key), str) and value[key].strip():
+                return value[key]
+    return fallback
+
+
+def get_verse(reference: str, translation: str = "SZIT") -> dict[str, str] | None:
+    """Fetch one passage. Returns None after reporting a recoverable error."""
+    api_key = os.getenv("SZENTIRAS_API_KEY")
+    if not api_key:
+        print("HIBA: A SZENTIRAS_API_KEY nincs beállítva.")
+        return None
+
+    base_url = os.getenv("SZENTIRAS_API_URL", API_URL).rstrip("/")
+    url = f"{base_url}/{requests.utils.quote(reference, safe='')}/{requests.utils.quote(translation, safe='')}"
+    print(f"Lekérés: {url}")
     try:
-        response = requests.get(url, headers={'X-API-Key': api_key}, timeout=10)
+        response = requests.get(url, headers={"X-API-Key": api_key}, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
         data = response.json()
-
-        payload = data.get('valasz', data)
-        verses = payload.get('versek', payload.get('verses', []))
-        if not verses:
-            print(f"HIBA: Nem található vers a(z) {reference} hivatkozásra.  Státuszkód: {response.status_code}")
-            print(f"Válasz: {response.text}")  # Válasz kiírása hibakereséshez
-            return None
-
-        full_text = '\n'.join(clean_html(verse['szoveg']) for verse in verses)
-        reference = verses[0]['hely']['szep']
-        translation_info = payload.get('forditas', payload.get('translation', {}))
-
+        payload = _payload(data)
+        verses = payload.get("versek", payload.get("verses"))
+        if not isinstance(verses, list) or not verses:
+            raise ValueError("Az API nem adott vissza verseket.")
+        text = "\n".join(_verse_text(verse) for verse in verses)
         return {
-            "text": full_text,
-            "reference": reference,
-            "translation": translation_info.get('nev', translation_info.get('name', translation))
+            "text": text,
+            "reference": _verse_reference(verses[0], reference),
+            "translation": _translation_name(payload, translation),
         }
+    except requests.RequestException as error:
+        print(f"HIBA: Nem sikerült lekérni a verset ({reference}): {error}")
+    except (ValueError, TypeError, KeyError) as error:
+        print(f"HIBA: Hibás API-válasz ({reference}): {error}")
+    return None
 
-    except requests.RequestException as e:
-        print(f"HIBA: Nem sikerült lekérni a verset ({reference}): {e}")
-        return None
-    except KeyError as e:
-        print(f"HIBA: Hibás formátumú válasz a(z) {reference} hivatkozásra: {e}")
-        print(f"Válasz: {response.text}") # Válasz kiírása hibakereséshez
-        return None
 
-def export_all_verses():
-    verse_references = load_verse_references()
-    if not verse_references:
+def export_all_verses(
+    references_file: str | os.PathLike[str] | None = None,
+    output_file: str | os.PathLike[str] | None = None,
+    translation: str = "SZIT",
+) -> Path | None:
+    """Export all references and return the output path, or None without input."""
+    references = load_verse_references(references_file)
+    if not references:
         print("Nincsenek hivatkozások a references.json fájlban.")
-        return
+        return None
 
-    with open("verse_export.txt", "w", encoding="utf-8") as file:
-        for reference in verse_references:
-            verse = get_verse(reference)
+    destination = Path(output_file).expanduser() if output_file is not None else output_path()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with destination.open("w", encoding="utf-8", newline="\n") as file:
+        for reference in references:
+            verse = get_verse(reference, translation)
             if verse:
                 file.write(f"{verse['text']}\n{verse['reference']} - {verse['translation']}\n\n")
             else:
                 file.write(f"HIBA: Nem sikerült lekérni a következő hivatkozást: {reference}\n\n")
 
-    print("Az összes idézet exportálása befejeződött a verse_export.txt fájlba.")
+    print(f"Az összes idézet exportálása befejeződött: {destination}")
+    return destination
 
-# Az összes idézet exportálása egyszeri futtatással
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     export_all_verses()

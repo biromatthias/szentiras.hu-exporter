@@ -1,42 +1,67 @@
 # Szentírás exporter
 
-Python script, amely a `references.json` hivatkozásait lekéri a Szentírás.eu REST API-ból, és `verse_export.txt` fájlba menti.
+Python script that downloads the passages listed in `references.json` from the Szentírás.eu REST API and writes them to a text file.
 
-## Funkciók
+## Features
 
-- Több hivatkozás feldolgozása egy futtatással.
-- HTML-jelölések eltávolítása a kimenetből.
-- API-hibák kezelése elemről elemre.
+- Processes multiple passage references in one run.
+- Preserves every verse returned by the API, including long passages.
+- Converts HTML line breaks to text line breaks and removes markup without dropping content.
+- Continues exporting when one reference fails and records the error in the output.
 
-## Követelmények
+## Requirements
 
-Python és a `requests` csomag.
+- Python 3
+- `requests`
+- A Szentírás.eu API key
 
-## Telepítés
+## Install
 
 ```bash
-pip install requests
+python3 -m pip install requests
 ```
 
-## Konfiguráció és futtatás
+## Configuration and usage
+
+The default input file is `references.json` next to the script. The default output file is `verse_export.txt` in the same directory.
 
 ```bash
 export SZENTIRAS_API_KEY="..."
 python3 szentiras_export.py
 ```
 
-A bemeneti fájl alapértelmezés szerint a repóban lévő `references.json`. Másik útvonalhoz állítsd be a `REFERENCES_FILE_PATH` változót. A kulcsot a script `X-API-Key` fejlécként küldi.
+Optional environment variables:
 
-## Fájlok
+- `REFERENCES_FILE_PATH` – input JSON path
+- `OUTPUT_FILE_PATH` – output text path
+- `SZENTIRAS_API_URL` – API base URL override
 
-- `references.json` – feldolgozandó hivatkozások
-- `szentiras_export.py` – exporter
-- `verse_export.txt` – generált kimenet
+The API key is sent in the `X-API-Key` header. Keep it out of source control.
 
-## Ellenőrzés
+## Input format
 
-```bash
-python3 -m py_compile szentiras_export.py
+`references.json` is a JSON array of strings:
+
+```json
+[
+  "Jn3,16",
+  "1Kor13,4-7"
+]
 ```
 
-A bibliai szöveget a Szentírás.eu szolgáltatja.
+## Output
+
+Each successful passage contains the complete returned text followed by its reference and translation. Failed references are written as explicit error lines so one failed request does not discard the rest of the export.
+
+## Tests
+
+Run the deterministic regression suite and syntax check:
+
+```bash
+python3 -m unittest -v
+python3 -m py_compile szentiras_export.py test_szentiras_export.py
+```
+
+The regression suite covers multi-verse responses, HTML and Unicode, malformed responses, missing keys, HTTP errors, timeouts, custom paths, and export-file contents. Live API calls require a real `SZENTIRAS_API_KEY`.
+
+The biblical text is provided by [Szentírás.eu](https://szentiras.eu).
