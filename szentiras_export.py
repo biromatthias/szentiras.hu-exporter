@@ -4,7 +4,7 @@ import json
 import os
 
 # Direkt elérési út a references.json fájlhoz
-REFERENCES_FILE_PATH = r"C:\Users\birom\Documents\Szentiras_export\references.json"
+REFERENCES_FILE_PATH = os.getenv('REFERENCES_FILE_PATH', os.path.join(os.path.dirname(__file__), 'references.json'))
 
 # Bibliai versek hivatkozásainak betöltése a JSON fájlból
 def load_verse_references():
@@ -36,15 +36,20 @@ def clean_html(text):
     return text.strip()
 
 def get_verse(reference, translation='SZIT'):
-    url = f"https://szentiras.hu/api/idezet/{reference}/{translation}"
-    print(f"Lekérés: {url}") #  URL kiírása a konzolra
+    url = f"{os.getenv('SZENTIRAS_API_URL', 'https://szentiras.eu/api/idezet')}/{requests.utils.quote(reference, safe='')}/{requests.utils.quote(translation, safe='')}"
+    api_key = os.getenv('SZENTIRAS_API_KEY')
+    if not api_key:
+        print('HIBA: A SZENTIRAS_API_KEY nincs beállítva.')
+        return None
+    print(f"Lekérés: {url}")
 
     try:
-        response = requests.get(url)
+        response = requests.get(url, headers={'X-API-Key': api_key}, timeout=10)
         response.raise_for_status()
         data = response.json()
 
-        verses = data['valasz']['versek']
+        payload = data.get('valasz', data)
+        verses = payload.get('versek', payload.get('verses', []))
         if not verses:
             print(f"HIBA: Nem található vers a(z) {reference} hivatkozásra.  Státuszkód: {response.status_code}")
             print(f"Válasz: {response.text}")  # Válasz kiírása hibakereséshez
@@ -52,12 +57,12 @@ def get_verse(reference, translation='SZIT'):
 
         full_text = '\n'.join(clean_html(verse['szoveg']) for verse in verses)
         reference = verses[0]['hely']['szep']
-        translation_info = data['valasz']['forditas']
+        translation_info = payload.get('forditas', payload.get('translation', {}))
 
         return {
             "text": full_text,
             "reference": reference,
-            "translation": translation_info['nev']
+            "translation": translation_info.get('nev', translation_info.get('name', translation))
         }
 
     except requests.RequestException as e:
