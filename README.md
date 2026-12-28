@@ -1,6 +1,6 @@
 # 📖 Szentiras.hu vers exporter✨
 
-Ez a Python script bibliai verseket tölt le a szentiras.hu API-ról, és szépen formázva elmenti azokat egy szöveges fájlba.  A lekérdezendő versek hivatkozásait a `references.json` fájl tartalmazza.
+Ez a Python script bibliai verseket tölt le a szentiras.eu API-ról, és szépen formázva elmenti azokat egy szöveges fájlba.  A lekérdezendő versek hivatkozásait a `references.json` fájl tartalmazza.
 
 
 ## 🚀 Használat
@@ -42,7 +42,7 @@ A script alapértelmezésben a SZIT fordítást használja.  Ha másik fordítá
 
 ```python
 def get_verse(reference, translation='SZIT'): #  <- Itt módosíthatod a fordítást
-    url = f"https://szentiras.hu/api/idezet/{reference}/{translation}"
+    url = f"https://szentiras.eu/api/idezet/{reference}/{translation}"
     # ...
 ```
 
@@ -59,9 +59,9 @@ Például a Károli Gáspár fordításhoz használd a `KG` rövidítést.
 
 ## ❗❗❗ Fontos
 
-Mivel a program a konkrét szentírási részt nyeri ki a szentiras.hu-ból, ezért vesszőhibák, idézőjelhibák és félbehagyott mondatok keletkezhetnek:
+Mivel a program a konkrét szentírási részt nyeri ki a szentiras.eu-ból, ezért vesszőhibák, idézőjelhibák és félbehagyott mondatok keletkezhetnek:
 
-Például: Józsue könyve: [Józsue könyve: 1. fejezet](https://szentiras.hu/SZIT/J%C3%B3zs1) ➡️ [9-es rész](https://szentiras.hu/SZIT/J%C3%B3zs1,9)
+Például: Józsue könyve: [Józsue könyve: 1. fejezet](https://szentiras.eu/SZIT/J%C3%B3zs1) ➡️ [9-es rész](https://szentiras.eu/SZIT/J%C3%B3zs1,9)
 
 Hát nem azt a parancsot adtam neked, `9` hogy légy...
 
