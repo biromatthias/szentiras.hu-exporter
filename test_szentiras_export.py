@@ -74,11 +74,29 @@ class ExporterTests(unittest.TestCase):
             self.assertIsNone(exporter.get_verse("Jn3,16"))
 
     def test_http_status_errors_are_handled(self):
-        for status in (401, 403, 404, 429, 500, 503):
-            mocked = Mock(status_code=status, text="error")
-            mocked.raise_for_status.side_effect = requests.HTTPError(str(status))
-            with self.subTest(status=status), patch("szentiras_export.requests.get", return_value=mocked):
-                self.assertIsNone(exporter.get_verse("bad"))
+        with patch("szentiras_export.time.sleep"):
+            for status in (401, 403, 404, 429, 500, 503):
+                mocked = Mock(status_code=status, headers={}, text="error")
+                mocked.raise_for_status.side_effect = requests.HTTPError(str(status))
+                with self.subTest(status=status), patch("szentiras_export.requests.get", return_value=mocked):
+                    self.assertIsNone(exporter.get_verse("bad"))
+
+    def test_rate_limit_retries_then_succeeds(self):
+        limited = Mock(status_code=429, headers={"Retry-After": "0"}, text="rate limited")
+        success = response({"valasz": {"versek": [{"szoveg": "Újra sikerült"}]}})
+        with patch("szentiras_export.requests.get", side_effect=[limited, success]) as mocked, patch("szentiras_export.time.sleep") as sleeping:
+            result = exporter.get_verse("Jn3,16")
+        self.assertEqual(result["text"], "Újra sikerült")
+        self.assertEqual(mocked.call_count, 2)
+        sleeping.assert_called_once_with(0.0)
+
+    def test_rate_limit_exhaustion_is_reported_as_failure(self):
+        limited = Mock(status_code=429, headers={}, text="rate limited")
+        with patch("szentiras_export.requests.get", return_value=limited) as mocked, patch("szentiras_export.time.sleep") as sleeping:
+            result = exporter.get_verse("Jn3,16")
+        self.assertIsNone(result)
+        self.assertEqual(mocked.call_count, exporter.MAX_RETRIES + 1)
+        self.assertEqual(sleeping.call_count, exporter.MAX_RETRIES)
 
     def test_timeout_and_connection_errors_are_handled(self):
         for error in (requests.Timeout("timeout"), requests.ConnectionError("offline")):

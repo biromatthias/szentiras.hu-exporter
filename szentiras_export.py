@@ -6,6 +6,7 @@ import html
 import json
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,9 @@ DEFAULT_REFERENCES_FILE = BASE_DIR / "references.json"
 DEFAULT_OUTPUT_FILE = BASE_DIR / "verse_export.txt"
 API_URL = "https://szentiras.eu/api/idezet"
 REQUEST_TIMEOUT = 10
+MAX_RETRIES = 3
+DEFAULT_REQUEST_DELAY = 1.05
+DEFAULT_RETRY_BACKOFF = 2.0
 
 
 def references_path() -> Path:
@@ -109,24 +113,39 @@ def get_verse(reference: str, translation: str = "SZIT") -> dict[str, str] | Non
     base_url = os.getenv("SZENTIRAS_API_URL", API_URL).rstrip("/")
     url = f"{base_url}/{requests.utils.quote(reference, safe='')}/{requests.utils.quote(translation, safe='')}"
     print(f"Lekérés: {url}")
-    try:
-        response = requests.get(url, headers={"X-API-Key": api_key}, timeout=REQUEST_TIMEOUT)
-        response.raise_for_status()
-        data = response.json()
-        payload = _payload(data)
-        verses = payload.get("versek", payload.get("verses"))
-        if not isinstance(verses, list) or not verses:
-            raise ValueError("Az API nem adott vissza verseket.")
-        text = "\n".join(_verse_text(verse) for verse in verses)
-        return {
-            "text": text,
-            "reference": _verse_reference(verses[0], reference),
-            "translation": _translation_name(payload, translation),
-        }
-    except requests.RequestException as error:
-        print(f"HIBA: Nem sikerült lekérni a verset ({reference}): {error}")
-    except (ValueError, TypeError, KeyError) as error:
-        print(f"HIBA: Hibás API-válasz ({reference}): {error}")
+    for attempt in range(MAX_RETRIES + 1):
+        try:
+            response = requests.get(url, headers={"X-API-Key": api_key}, timeout=REQUEST_TIMEOUT)
+            if response.status_code == 429 and attempt < MAX_RETRIES:
+                retry_after = response.headers.get("Retry-After")
+                try:
+                    delay = max(0.0, float(retry_after)) if retry_after else DEFAULT_RETRY_BACKOFF**attempt
+                except (TypeError, ValueError):
+                    delay = DEFAULT_RETRY_BACKOFF**attempt
+                print(f"FIGYELMEZTETÉS: Sebességkorlát, újrapróbálkozás {delay:.1f} mp múlva.")
+                time.sleep(delay)
+                continue
+            response.raise_for_status()
+            data = response.json()
+            payload = _payload(data)
+            verses = payload.get("versek", payload.get("verses"))
+            if not isinstance(verses, list) or not verses:
+                raise ValueError("Az API nem adott vissza verseket.")
+            text = "\n".join(_verse_text(verse) for verse in verses)
+            return {
+                "text": text,
+                "reference": _verse_reference(verses[0], reference),
+                "translation": _translation_name(payload, translation),
+            }
+        except requests.RequestException as error:
+            if isinstance(error, requests.HTTPError) and getattr(error.response, "status_code", None) == 429 and attempt < MAX_RETRIES:
+                time.sleep(DEFAULT_RETRY_BACKOFF**attempt)
+                continue
+            print(f"HIBA: Nem sikerült lekérni a verset ({reference}): {error}")
+            break
+        except (ValueError, TypeError, KeyError) as error:
+            print(f"HIBA: Hibás API-válasz ({reference}): {error}")
+            break
     return None
 
 
@@ -144,7 +163,10 @@ def export_all_verses(
     destination = Path(output_file).expanduser() if output_file is not None else output_path()
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("w", encoding="utf-8", newline="\n") as file:
-        for reference in references:
+        request_delay = float(os.getenv("SZENTIRAS_REQUEST_DELAY", str(DEFAULT_REQUEST_DELAY)))
+        for index, reference in enumerate(references):
+            if index:
+                time.sleep(max(0.0, request_delay))
             verse = get_verse(reference, translation)
             if verse:
                 file.write(f"{verse['text']}\n{verse['reference']} - {verse['translation']}\n\n")
