@@ -7,6 +7,7 @@ import json
 import os
 import re
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,33 @@ DEFAULT_OUTPUT_FILE = BASE_DIR / "verse_export.txt"
 API_URL = "https://szentiras.eu/api/idezet"
 REQUEST_TIMEOUT = 10
 MAX_RETRIES = 3
-DEFAULT_REQUEST_DELAY = 1.05
 DEFAULT_RETRY_BACKOFF = 2.0
+DEFAULT_RATE_LIMIT = 60
+DEFAULT_RATE_WINDOW = 60.0
+
+
+class RequestRateLimiter:
+    """Keep requests under the API's rolling per-minute limit without needless sleeps."""
+
+    def __init__(self, limit: int = DEFAULT_RATE_LIMIT, window: float = DEFAULT_RATE_WINDOW, clock=time.monotonic, sleeper=time.sleep):
+        self.limit = limit
+        self.window = window
+        self.clock = clock
+        self.sleeper = sleeper
+        self.request_times: deque[float] = deque()
+
+    def wait(self) -> None:
+        while True:
+            now = self.clock()
+            while self.request_times and now - self.request_times[0] >= self.window:
+                self.request_times.popleft()
+            if len(self.request_times) < self.limit:
+                self.request_times.append(now)
+                return
+            self.sleeper(max(0.0, self.window - (now - self.request_times[0])))
+
+
+_rate_limiter = RequestRateLimiter()
 
 
 def references_path() -> Path:
@@ -115,6 +141,7 @@ def get_verse(reference: str, translation: str = "SZIT") -> dict[str, str] | Non
     print(f"Lekérés: {url}")
     for attempt in range(MAX_RETRIES + 1):
         try:
+            _rate_limiter.wait()
             response = requests.get(url, headers={"X-API-Key": api_key}, timeout=REQUEST_TIMEOUT)
             if response.status_code == 429 and attempt < MAX_RETRIES:
                 retry_after = response.headers.get("Retry-After")
@@ -163,10 +190,7 @@ def export_all_verses(
     destination = Path(output_file).expanduser() if output_file is not None else output_path()
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("w", encoding="utf-8", newline="\n") as file:
-        request_delay = float(os.getenv("SZENTIRAS_REQUEST_DELAY", str(DEFAULT_REQUEST_DELAY)))
-        for index, reference in enumerate(references):
-            if index:
-                time.sleep(max(0.0, request_delay))
+        for reference in references:
             verse = get_verse(reference, translation)
             if verse:
                 file.write(f"{verse['text']}\n{verse['reference']} - {verse['translation']}\n\n")

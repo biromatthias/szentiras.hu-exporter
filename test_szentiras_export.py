@@ -98,6 +98,29 @@ class ExporterTests(unittest.TestCase):
         self.assertEqual(mocked.call_count, exporter.MAX_RETRIES + 1)
         self.assertEqual(sleeping.call_count, exporter.MAX_RETRIES)
 
+    def test_rate_limiter_does_not_sleep_under_limit(self):
+        sleeps = []
+        limiter = exporter.RequestRateLimiter(limit=2, window=60, clock=lambda: 10, sleeper=sleeps.append)
+        limiter.wait()
+        limiter.wait()
+        self.assertEqual(sleeps, [])
+
+    def test_rate_limiter_waits_for_oldest_request(self):
+        now = [0.0]
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            now[0] += seconds
+
+        limiter = exporter.RequestRateLimiter(limit=2, window=60, clock=lambda: now[0], sleeper=sleep)
+        limiter.wait()
+        now[0] = 1.0
+        limiter.wait()
+        now[0] = 2.0
+        limiter.wait()
+        self.assertEqual(sleeps, [58.0])
+
     def test_timeout_and_connection_errors_are_handled(self):
         for error in (requests.Timeout("timeout"), requests.ConnectionError("offline")):
             with self.subTest(error=type(error).__name__), patch("szentiras_export.requests.get", side_effect=error):
